@@ -124,7 +124,15 @@ export function ResultScreen({
 
   const handleSave = async () => {
     if (!captureRef.current) return;
-    const canvas = await html2canvas(captureRef.current, {
+    // html2canvas는 글자 기준선을 재려고 현재 페이지에 작은 gif 이미지를 잠깐 넣는데,
+    // Tailwind 기본 스타일(img {display:block}) 때문에 기준선이 틀려 글자가 박스 아래로 밀려 그려짐.
+    // 저장하는 동안만 그 측정용 이미지를 inline-block으로 되돌림
+    const baselineFix = document.createElement('style');
+    baselineFix.textContent = 'img[src^="data:image/gif"] { display: inline-block !important; }';
+    document.head.appendChild(baselineFix);
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await html2canvas(captureRef.current, {
       scale: 3,
       backgroundColor: '#F3F4F6',
       useCORS: true,
@@ -142,10 +150,24 @@ export function ResultScreen({
           child.style.transition = 'none';
         });
       },
-    });
+      });
+    } finally {
+      baselineFix.remove();
+    }
+    // 가장자리에 카드·글자가 붙지 않도록 바깥 여백을 둘러서 저장 (화면 배치는 그대로)
+    const pad = 16 * 3;
+    const framed = document.createElement('canvas');
+    framed.width = canvas.width + pad * 2;
+    framed.height = canvas.height + pad * 2;
+    const ctx = framed.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#F3F4F6';
+      ctx.fillRect(0, 0, framed.width, framed.height);
+      ctx.drawImage(canvas, pad, pad);
+    }
     const link = document.createElement('a');
     link.download = `COLOR.M_퍼스널컬러_자가진단결과_${GENDER_LABELS[gender]}.png`;
-    link.href = canvas.toDataURL('image/png', 1);
+    link.href = (ctx ? framed : canvas).toDataURL('image/png', 1);
     link.click();
   };
 
@@ -611,7 +633,7 @@ function FemaleStyleGuide({ season }: { season: Season }) {
           {s.foundation.map((f) => (
             <div key={f.code} className="flex flex-col items-center">
               <span
-                className="block h-10 w-10 rounded-full ring-1 ring-inset ring-black/10"
+                className="block h-10 w-10 rounded-full border border-black/10"
                 style={{ backgroundColor: f.hex }}
               />
               <span className="mt-1 font-mono text-[11px] text-ink-sub">{f.code}</span>
